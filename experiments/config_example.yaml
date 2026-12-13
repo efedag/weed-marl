@@ -1,0 +1,44 @@
+experiment_name: "period3_4grids_2comms_baseline"
+output_csv: "results/period3_results.csv"
+
+grids:
+  - name: "parcel_000_first000"
+    path: "data/grids_64/parcel_000_first000_gt_64x64.npy"
+  - name: "parcel_001_first001"
+    path: "data/grids_64/parcel_001_first001_gt_64x64.npy"
+  - name: "parcel_002_second000"
+    path: "data/grids_64/parcel_002_second000_gt_64x64.npy"
+  - name: "parcel_003_second001"
+    path: "data/grids_64/parcel_003_second001_gt_64x64.npy"
+
+methods:
+  - "fixed_route"
+  - "single_robot"
+  - "sequential_auction"
+
+comms_conditions:
+  - model: "bernoulli"
+    loss_rate: 0.0
+  - model: "bernoulli"
+    loss_rate: 0.1
+  - model: "bernoulli"
+    loss_rate: 0.25
+  - model: "bernoulli"
+    loss_rate: 0.5
+  - model: "gilbert_elliott"
+    loss_rate: 0.25
+  - model: "gilbert_elliott"
+    loss_rate: 0.5
+
+detector_error_rates:
+  - 0.0
+  - 0.1
+  - 0.2
+  - 0.3
+
+seeds:
+  - 42
+  - 101
+  - 202
+
+max_steps: 200
