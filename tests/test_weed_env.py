@@ -169,7 +169,14 @@ def test_termination_when_robot_batteries_run_out():
 def test_reward_is_computed_once_per_step(monkeypatch):
     calls = []
 
-    def fake_reward(weeds_sprayed=0, unnecessary_sprays=0, config=None):
+    def fake_reward(
+        weeds_sprayed=0,
+        unnecessary_sprays=0,
+        config=None,
+        new_explored_cells=0,
+        new_discovered_weeds=0,
+        approach_progress=0.0,
+    ):
         calls.append((weeds_sprayed, unnecessary_sprays))
         return -0.1
 

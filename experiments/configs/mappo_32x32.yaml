@@ -1,0 +1,24 @@
+env: "weed_marl"
+
+env_args:
+  key: "weed_marl_32x32"
+  grid_size: 32
+  n_drones: 2
+  n_robots: 2
+  max_steps: 200
+  drone_battery: 200
+  robot_battery: 200
+  detection_radius: 2
+  obs_window: 5
+  n_reports: 5
+  state_map_size: 16
+  channel: "perfect"
+
+test_greedy: True
+test_nepisode: 20
+test_interval: 5000
+log_interval: 5000
+runner_log_interval: 5000
+learner_log_interval: 5000
+
+t_max: 100000

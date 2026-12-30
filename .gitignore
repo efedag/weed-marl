@@ -36,3 +36,11 @@ data/*.tiff
 .idea/
 .DS_Store
 Thumbs.db
+
+# MAPPO local environment and external dependencies
+.venv-mappo/
+.external/
+model_checkpoints/
+*.th
+*.pt
+*.pth
