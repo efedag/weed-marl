@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from analysis.summarize_results import summarize_csv
+from analysis.summarize_results import summarize_by_detector_error, summarize_csv
 from experiments.run_experiments import run_from_config
 
 
@@ -15,7 +15,7 @@ def _create_dummy_grid(path: Path, size: int = 8, weed_cells: int = 10) -> None:
     """Test için küçük bir ızgara (.npy) dosyası üretir."""
     grid = np.zeros((size, size), dtype=np.int64)
     flat = grid.ravel()
-    flat[:weed_cells] = 1
+    flat[:weed_cells] = 2
     np.save(path, flat.reshape((size, size)))
 
 
@@ -28,7 +28,6 @@ def test_run_from_config_produces_expected_csv_rows(tmp_path: Path) -> None:
     out_csv = tmp_path / "out_results.csv"
     cfg_path = tmp_path / "test_config.yaml"
 
-    # PyYAML yüklü değilse JSON formatı da YAML 1.2 geçerli girdi olarak okunur
     cfg_content = f"""
 {{
   "output_csv": "{out_csv.as_posix()}",
@@ -43,7 +42,7 @@ def test_run_from_config_produces_expected_csv_rows(tmp_path: Path) -> None:
   ],
   "detector_error_rates": [0.0, 0.1],
   "seeds": [42, 101],
-  "max_steps": 50
+  "max_steps": 15
 }}
 """
     cfg_path.write_text(cfg_content, encoding="utf-8")
@@ -54,7 +53,6 @@ def test_run_from_config_produces_expected_csv_rows(tmp_path: Path) -> None:
     with result_path.open("r", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
 
-    # 2 tarla * 2 yöntem * 2 iletişim * 2 hata oranı * 2 seed = 32 satır
     assert len(rows) == 32
     required_cols = {
         "grid_name",
@@ -74,7 +72,7 @@ def test_run_from_config_produces_expected_csv_rows(tmp_path: Path) -> None:
     assert required_cols.issubset(set(rows[0].keys()))
 
 
-def test_summarize_csv_aggregates_by_method_and_comms(tmp_path: Path) -> None:
+def test_summarize_csv_and_detector_breakdown(tmp_path: Path) -> None:
     grid_path = tmp_path / "grid_test.npy"
     _create_dummy_grid(grid_path, size=8, weed_cells=10)
 
@@ -87,9 +85,9 @@ def test_summarize_csv_aggregates_by_method_and_comms(tmp_path: Path) -> None:
   "grids": [{{"name": "grid_test", "path": "{grid_path.as_posix()}"}}],
   "methods": ["fixed_route", "single_robot"],
   "comms_conditions": [{{"model": "bernoulli", "loss_rate": 0.0}}],
-  "detector_error_rates": [0.0],
+  "detector_error_rates": [0.0, 0.2],
   "seeds": [42, 101],
-  "max_steps": 50
+  "max_steps": 15
 }}
 """,
         encoding="utf-8",
@@ -98,8 +96,13 @@ def test_summarize_csv_aggregates_by_method_and_comms(tmp_path: Path) -> None:
 
     summary_csv = tmp_path / "summary.csv"
     summary_rows = summarize_csv(raw_csv, summary_csv)
-
     assert summary_csv.exists()
     assert len(summary_rows) == 2
     assert {r["Yontem"] for r in summary_rows} == {"fixed_route", "single_robot"}
-    assert all(r["Kosum_Sayisi"] == "2" for r in summary_rows)
+    assert all(r["Kosum_Sayisi"] == "4" for r in summary_rows)
+
+    det_csv = tmp_path / "det_summary.csv"
+    det_rows = summarize_by_detector_error(raw_csv, det_csv)
+    assert det_csv.exists()
+    assert len(det_rows) == 4
+    assert all("Dedektor_Hatasi" in r for r in det_rows)
