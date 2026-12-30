@@ -17,9 +17,8 @@ def single_link_losses(channel, n, seed=0, sender="drone_0", receiver="robot_0")
     """Tek bağlantıda art arda n mesaj; her adımda bir mesaj gönderilir."""
     channel.reset(np.random.default_rng(seed))
     lost = np.empty(n, dtype=bool)
-    batch = [Message(sender, receiver, 0)]
     for i in range(n):
-        lost[i] = not channel.transmit(batch)
+        lost[i] = not channel.transmit([Message(sender, receiver, i)])
     return lost
 
 
@@ -124,6 +123,38 @@ def test_gilbert_elliott_keeps_state_per_link():
     assert [m.receiver for m in delivered] == ["robot_1"]
     assert channel.link_state("drone_0", "robot_0") == 1
     assert channel.link_state("drone_0", "robot_1") == 0
+
+
+def test_gilbert_elliott_state_changes_per_step_not_per_message():
+    """Aynı adımdaki mesajlar aynı durumu görür (Nayak 2020: zamana bağlı geçiş)."""
+    n_steps, per_step = 20_000, 3
+    channel = GilbertElliottChannel.from_mean_loss(0.5, mean_burst_length=10)
+    channel.reset(np.random.default_rng(3))
+    lost = np.empty(n_steps, dtype=bool)
+    for t in range(n_steps):
+        delivered = channel.transmit([Message("robot_0", "robot_1", t)] * per_step)
+        assert len(delivered) in (0, per_step)
+        lost[t] = not delivered
+    assert abs(lost.mean() - 0.5) <= 0.03
+    assert mean_burst_length(lost) == pytest.approx(10.0, rel=0.1)
+
+
+def test_gilbert_elliott_skipped_steps_follow_the_same_chain():
+    """Aralıklı gönderimde durum, atlanan adımlar kadar ilerlemiş sayılır."""
+    channel = GilbertElliottChannel(p_gb=0.1, p_bg=0.1)
+    chain = np.array([[0.9, 0.1], [0.1, 0.9]])
+    for n in (1, 2, 7):
+        power = np.linalg.matrix_power(chain, n)
+        assert channel._bad_probability(0, n) == pytest.approx(power[0, 1])
+        assert channel._bad_probability(1, n) == pytest.approx(power[1, 1])
+
+
+def test_defaults_match_nayak_2020():
+    channel = make_channel("gilbert_elliott", {"mean_loss": 0.5})
+    assert (channel.e_g, channel.e_b) == (0.0, 1.0)
+    # Makaledeki (p_GG, p_BB) = (0.9, 0.9)
+    assert 1 - channel.p_gb == pytest.approx(0.9)
+    assert 1 - channel.p_bg == pytest.approx(0.9)
 
 
 def test_from_mean_loss_parameters():

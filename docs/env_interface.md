@@ -117,16 +117,28 @@ En yakın K ot, Manhattan uzaklığına göre seçilir. Eşitlik olursa satır, 
 |---|---|---|
 | `perfect` | — | Hiçbir mesaj kaybolmaz |
 | `bernoulli` | `{"p": 0.25}` | Her mesaj bağımsız olarak p olasılıkla kaybolur. Deney değerleri: p ∈ {0, 0.1, 0.25, 0.5} |
-| `gilbert_elliott` | `{"mean_loss": 0.25, "mean_burst_length": 5, "e_g": 0.0, "e_b": 1.0}` ya da ham `{"p_gb", "p_bg", "e_g", "e_b"}` | Bağlantı başına Good/Bad Markov durumu. Deney değerleri: ortalama kayıp 0.25 ve 0.5 |
+| `gilbert_elliott` | `{"mean_loss": 0.25, "mean_burst_length": 10, "e_g": 0.0, "e_b": 1.0}` ya da ham `{"p_gb", "p_bg", "e_g", "e_b"}` | Bağlantı başına Good/Bad Markov durumu. Deney değerleri: ortalama kayıp 0.25 ve 0.5 |
 
 Gilbert-Elliott için `from_mean_loss` dönüşümü:
 - p_BG = 1 / mean_burst_length
 - π_B = (mean_loss − e_G) / (e_B − e_G)
 - p_GB = π_B · p_BG / (1 − π_B)
 
-e_G, e_B ve patlama uzunluğunun varsayılan değerleri (0, 1, 5) geçicidir; Nayak et al. (2020)'ye göre ayarlanacak.
+Varsayılanlar e_G = 0, e_B = 1 ve patlama uzunluğu 10 adımdır. Dayanağı Nayak et al. (2020, IEEE RA-L 5(2), Bölüm V-B):
 
-Mesajın önce o anki duruma göre kaybolup kaybolmadığına karar verilir, ardından durum geçişi yapılır. Bağlantının ilk durumu durağan dağılımdan çekilir.
+| Makale | Bizdeki karşılığı |
+|---|---|
+| p_G = 1: Good durumda kusursuz iletişim | e_G = 0 |
+| p_B = 0: Bad durumda iletişim yok | e_B = 1 |
+| p_GG, p_BB ∈ {0.1, 0.5, 0.9} | p_BB = 0.9 seçildi → patlama 1 / (1 − 0.9) = 10 adım |
+| Durum geçişi her 1 s'de bir | Geçiş zaman adımı başına bir kez |
+
+- Ortalama kayıp 0.5'te kanal, makaledeki (p_GG, p_BB) = (0.9, 0.9) düzeyiyle aynıdır.
+- Ortalama kayıp 0.25 makaledeki dokuz düzeyden biri değildir. Bernoulli ile eşit ortalamada karşılaştırmak için p_BB = 0.9 sabit tutulup p_GG ≈ 0.967 kullanılır.
+
+Durum mesaj başına değil, zaman adımı (`Message.step`) başına değişir: bir bağlantıdan aynı adımda giden mesajlar aynı durumu görür. Böylece adım başına birden çok mesaj gönderen yöntemler (ör. sıralı açık artırma) patlamaları daha kısa yaşamaz. Bağlantının ilk durumu durağan dağılımdan çekilir.
+
+`baselines/auction/` politikaları kendi mesajlarını da `env.channel` üzerinden gönderir; bu mesajlar aynı kayba uğrar ve `messages_sent` / `messages_lost` sayaçlarına girer.
 
 ## Global state (`env.state()`)
 
