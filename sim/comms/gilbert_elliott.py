@@ -6,21 +6,31 @@ from sim.comms.base import Channel
 
 GOOD, BAD = 0, 1
 
+# Nayak et al. (2020) p_BB = 0.9 → 1 / (1 - p_BB)
+DEFAULT_BURST_LENGTH = 10.0
+
 
 class GilbertElliottChannel(Channel):
     """İki durumlu (Good/Bad) Markov kanal.
 
     Her (gönderen, alıcı) bağlantısının kendi Markov durumu vardır. Bir mesaj
     bağlantının o anki durumuna göre ``e_g`` (Good) ya da ``e_b`` (Bad)
-    olasılıkla kaybolur; ardından durum ``p_gb`` (Good→Bad) ya da ``p_bg``
-    (Bad→Good) olasılıkla değişir. Bağlantının ilk durumu durağan dağılımdan
-    çekilir: π_B = p_gb / (p_gb + p_bg).
+    olasılıkla kaybolur. Durum, mesaj başına değil **zaman adımı başına** bir
+    kez ``p_gb`` (Good→Bad) ya da ``p_bg`` (Bad→Good) olasılıkla değişir; aynı
+    adımda (``Message.step``) aynı bağlantıdan giden mesajlar aynı durumu
+    görür. Böylece adım başına çok mesaj gönderen yöntemler patlamaları daha
+    kısa yaşamaz. Bağlantının ilk durumu durağan dağılımdan çekilir:
+    π_B = p_gb / (p_gb + p_bg).
 
     Ortalama kayıp = π_G·e_g + π_B·e_b; Bad durumunda ortalama kalış süresi
-    (patlama uzunluğu) = 1 / p_bg mesaj.
+    (patlama uzunluğu) = 1 / p_bg adım.
 
-    Varsayılan e_g, e_b ve patlama uzunluğu Nayak et al. (2020)'ye göre
-    ayarlanacak; şimdilik config'den açık parametre olarak verilir.
+    Varsayılanlar Nayak et al. (2020, IEEE RA-L 5(2), Bölüm V-B) ile uyumludur:
+    Good durumda kusursuz iletişim (p_G = 1 → ``e_g = 0``), Bad durumda hiç
+    iletişim yok (p_B = 0 → ``e_b = 1``), geçişler zamana bağlı (her 1 s).
+    Makale p_GG, p_BB ∈ {0.1, 0.5, 0.9} dener; varsayılan patlama uzunluğu
+    p_BB = 0.9'a karşılık gelen 1 / (1 − 0.9) = 10 adımdır. Ortalama kayıp 0.5
+    bu durumda makaledeki (p_GG, p_BB) = (0.9, 0.9) düzeyinin aynısıdır.
     Deney değerleri: ortalama kayıp 0.25 ve 0.5.
     """
 
@@ -36,13 +46,17 @@ class GilbertElliottChannel(Channel):
         self.e_g = float(e_g)
         self.e_b = float(e_b)
         self._loss_prob = np.array([self.e_g, self.e_b])
-        self._leave_prob = np.array([self.p_gb, self.p_bg])
+        self._link_steps: dict[tuple[str, str], int] = {}
+
+    def reset(self, rng: np.random.Generator) -> None:
+        super().reset(rng)
+        self._link_steps = {}
 
     @classmethod
     def from_mean_loss(
         cls,
         mean_loss: float,
-        mean_burst_length: float = 5.0,
+        mean_burst_length: float = DEFAULT_BURST_LENGTH,
         e_g: float = 0.0,
         e_b: float = 1.0,
     ) -> "GilbertElliottChannel":
@@ -85,17 +99,25 @@ class GilbertElliottChannel(Channel):
     def link_state(self, sender: str, receiver: str) -> int | None:
         return self._links.get((sender, receiver))
 
+    def _bad_probability(self, state: int, n_steps: int) -> float:
+        """``state``'ten başlayıp ``n_steps`` geçiş sonra Bad'de olma olasılığı."""
+        pi_b = self.stationary_bad
+        return pi_b + (state - pi_b) * (1.0 - self.p_gb - self.p_bg) ** n_steps
+
     def _loss_mask(self, messages):
-        rng = self._rng
-        # Mesaj başına iki sayı: kayıp kararı ve durum geçişi
-        draws = rng.random((len(messages), 2))
+        # Mesaj başına iki sayı: kayıp kararı ve (gerekirse) durum
+        draws = self._rng.random((len(messages), 2))
         lost = np.empty(len(messages), dtype=bool)
         for i, message in enumerate(messages):
-            state = self._links.get(message.link)
+            link = message.link
+            state = self._links.get(link)
+            last_step = self._link_steps.get(link, message.step)
             if state is None:
-                state = BAD if rng.random() < self.stationary_bad else GOOD
+                state = BAD if draws[i, 1] < self.stationary_bad else GOOD
+            elif message.step > last_step:
+                p_bad = self._bad_probability(state, message.step - last_step)
+                state = BAD if draws[i, 1] < p_bad else GOOD
             lost[i] = draws[i, 0] < self._loss_prob[state]
-            if draws[i, 1] < self._leave_prob[state]:
-                state = 1 - state
-            self._links[message.link] = state
+            self._links[link] = state
+            self._link_steps[link] = max(last_step, message.step)
         return lost

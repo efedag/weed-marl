@@ -1,0 +1,33 @@
+# Sıralı açık artırma ve CBBA, Dönem 4 koşuları
+# python -m experiments.run_auction --config experiments/configs/auction_period4.yaml
+output_dir: results/auction
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+methods: [independent_nearest, sequential_auction, cbba]
+grids:
+  - data/grids_64/parcel_000_first000_gt_64x64.npy
+  - data/grids_64/parcel_001_first001_gt_64x64.npy
+  - data/grids_64/parcel_002_second000_gt_64x64.npy
+  - data/grids_64/parcel_003_second001_gt_64x64.npy
+  - data/grids_64/parcel_004_second002_gt_64x64.npy
+
+channels:
+  bernoulli_0: {channel: bernoulli, params: {p: 0.0}}
+  bernoulli_10: {channel: bernoulli, params: {p: 0.1}}
+  bernoulli_25: {channel: bernoulli, params: {p: 0.25}}
+  bernoulli_50: {channel: bernoulli, params: {p: 0.5}}
+  # Nayak et al. (2020): e_G = 0, e_B = 1, p_BB = 0.9 (patlama 10 adım)
+  gilbert_elliott_25: {channel: gilbert_elliott, params: {mean_loss: 0.25, mean_burst_length: 10}}
+  gilbert_elliott_50: {channel: gilbert_elliott, params: {mean_loss: 0.5, mean_burst_length: 10}}
+
+# Her deney: ortam ayarları x kanallar x dedektör hataları
+experiments:
+  - name: budget_200   # WeedEnv varsayılanı
+    env: {max_steps: 200, drone_battery: 200, robot_battery: 200}
+    detector_errors: [0.0]
+  - name: budget_1000  # tüm otlara yetecek süre ve batarya
+    env: {max_steps: 1000, drone_battery: 1000, robot_battery: 1000}
+    detector_errors: [0.0]
+  - name: detector
+    env: {max_steps: 1000, drone_battery: 1000, robot_battery: 1000}
+    channels: [bernoulli_0, gilbert_elliott_50]
+    detector_errors: [0.1, 0.2, 0.3]
