@@ -45,3 +45,66 @@ def test_custom_reward_config():
         weeds_sprayed=1,
         config=config,
     ) == pytest.approx(4.5)
+
+
+def test_exploration_reward():
+    config = RewardConfig(exploration_reward=0.02)
+
+    assert calculate_reward(
+        config=config,
+        new_explored_cells=10,
+    ) == pytest.approx(0.1)
+
+
+def test_discovery_reward():
+    config = RewardConfig(discovery_reward=0.5)
+
+    assert calculate_reward(
+        config=config,
+        new_discovered_weeds=3,
+    ) == pytest.approx(1.4)
+
+
+def test_approach_reward():
+    config = RewardConfig(approach_reward=0.2)
+
+    assert calculate_reward(
+        config=config,
+        approach_progress=2,
+    ) == pytest.approx(0.3)
+
+
+def test_moving_away_penalty():
+    config = RewardConfig(approach_reward=0.2)
+
+    assert calculate_reward(
+        config=config,
+        approach_progress=-2,
+    ) == pytest.approx(-0.5)
+
+
+def test_shaping_disabled_by_default():
+    assert calculate_reward(
+        new_explored_cells=100,
+        new_discovered_weeds=20,
+        approach_progress=10,
+    ) == pytest.approx(-0.1)
+
+
+def test_combined_shaping_reward():
+    config = RewardConfig(
+        weed_sprayed_reward=20,
+        unnecessary_spray_penalty=-2,
+        exploration_reward=0.02,
+        discovery_reward=0.5,
+        approach_reward=0.2,
+    )
+
+    assert calculate_reward(
+        weeds_sprayed=1,
+        unnecessary_sprays=1,
+        config=config,
+        new_explored_cells=10,
+        new_discovered_weeds=2,
+        approach_progress=2,
+    ) == pytest.approx(19.5)

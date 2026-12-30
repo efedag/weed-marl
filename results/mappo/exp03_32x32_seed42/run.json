@@ -1,0 +1,10 @@
+{
+  "artifacts": [],
+  "command": "my_main",
+  "heartbeat": "2026-12-30T10:50:27.704508",
+  "resources": [],
+  "result": null,
+  "start_time": "2026-12-30T10:47:38.677531",
+  "status": "COMPLETED",
+  "stop_time": "2026-12-30T10:50:25.677526"
+}

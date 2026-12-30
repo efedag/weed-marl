@@ -297,6 +297,9 @@ class WeedEnv(ParallelEnv):
 
         # Sayaçlar
         self.step_count = 0
+        self._reward_seen_cells = None
+        self._reward_seen_weeds = None
+
         self.weeds_sprayed = 0
         self.unnecessary_sprays = 0
         self.completion_step = None
@@ -312,6 +315,12 @@ class WeedEnv(ParallelEnv):
 
     # ------------------------------------------------------------------ step
     def step(self, actions):
+        if self._reward_seen_cells is None:
+            self._reward_seen_cells = self.drone_explored.any(axis=0).copy()
+
+        if self._reward_seen_weeds is None:
+            self._reward_seen_weeds = self.robot_known_weed.any(axis=0).copy()
+
         if not self.agents:
             return {}, {}, {}, {}, {}
 
@@ -346,6 +355,40 @@ class WeedEnv(ParallelEnv):
         new_positions = np.clip(
             self.positions + MOVES[acts], 0, [self.height - 1, self.width - 1]
         )
+        approach_progress = 0.0
+
+        if c.reward.approach_reward != 0.0:
+            for j in range(c.n_robots):
+                a = c.n_drones + j
+
+                known = (
+                    self.robot_known_weed[j]
+                    & ~self.seen_sprayed[a]
+                )
+
+                targets = np.argwhere(known)
+
+                if len(targets) == 0:
+                    continue
+
+                distances_before = np.abs(
+                    targets - self.positions[a]
+                ).sum(axis=1)
+
+                target = targets[np.argmin(distances_before)]
+
+                distance_before = np.abs(
+                    target - self.positions[a]
+                ).sum()
+
+                distance_after = np.abs(
+                    target - new_positions[a]
+                ).sum()
+
+                approach_progress += float(
+                    distance_before - distance_after
+                )
+
         moved = (new_positions != self.positions).any(axis=1)
         cost = np.where(moved, self._move_cost, np.where(spraying, c.spray_cost, c.stay_cost))
         self.battery = np.maximum(self.battery - cost, 0.0)
@@ -356,7 +399,28 @@ class WeedEnv(ParallelEnv):
         self._sense_and_communicate()
 
         # Takım ödülü adım başına bir kez hesaplanır, her ajana aynı değer verilir
-        team_reward = float(calculate_reward(weeds_step, unnecessary_step, c.reward))
+        explored_now = self.drone_explored.any(axis=0)
+        known_now = self.robot_known_weed.any(axis=0)
+
+        new_explored = int(
+            (explored_now & ~self._reward_seen_cells).sum()
+        )
+
+        new_discovered = int(
+            (known_now & ~self._reward_seen_weeds).sum()
+        )
+
+        self._reward_seen_cells |= explored_now
+        self._reward_seen_weeds |= known_now
+
+        team_reward = float(calculate_reward(
+            weeds_sprayed=weeds_step,
+            unnecessary_sprays=unnecessary_step,
+            config=c.reward,
+            new_explored_cells=new_explored,
+            new_discovered_weeds=new_discovered,
+            approach_progress=approach_progress,
+        ))
 
         all_sprayed = not (self.weed_mask & ~self.sprayed).any()
         if all_sprayed and self.completion_step is None:
