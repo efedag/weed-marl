@@ -1,5 +1,5 @@
-"""Ham deney CSV dosyasından yöntem ve iletişim koşulu bazlı
-ilk sonuç özet tablosunu (ortalama ± standart sapma) üretir.
+"""Ham deney CSV dosyasından yöntem, iletişim koşulu ve dedektör hata oranı
+bazlı özet tabloları (ortalama ± standart sapma) üretir.
 """
 
 from __future__ import annotations
@@ -22,24 +22,25 @@ def mean_std(values: list[float]) -> tuple[float, float]:
     return avg, math.sqrt(var)
 
 
-def summarize_csv(input_csv: Path, output_csv: Path) -> list[dict[str, str]]:
-    if not input_csv.exists():
-        raise FileNotFoundError(f"Girdi CSV dosyası bulunamadı: {input_csv}")
-
-    with input_csv.open("r", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
-
-    if not rows:
-        raise ValueError("CSV dosyası boş.")
-
-    # (method, comms_model, comms_loss_rate) bazında grupla
-    groups: dict[tuple[str, str, str], list[dict[str, str]]] = defaultdict(list)
+def _build_summary_rows(
+    rows: list[dict[str, str]],
+    include_detector_error: bool,
+) -> list[dict[str, str]]:
+    groups: dict[tuple[str, ...], list[dict[str, str]]] = defaultdict(list)
     for r in rows:
-        key = (r["method"], r["comms_model"], r["comms_loss_rate"])
+        if include_detector_error:
+            key = (
+                r["method"],
+                r["comms_model"],
+                r["comms_loss_rate"],
+                r.get("detector_error_rate", "0.0"),
+            )
+        else:
+            key = (r["method"], r["comms_model"], r["comms_loss_rate"])
         groups[key].append(r)
 
     summary_rows: list[dict[str, str]] = []
-    for (method, comms_model, loss_rate), items in sorted(groups.items()):
+    for key, items in sorted(groups.items()):
         steps = [float(x["completion_steps"]) for x in items]
         weed_pct = [float(x["sprayed_weed_rate_pct"]) for x in items]
         area_pct = [float(x["sprayed_area_rate_pct"]) for x in items]
@@ -54,11 +55,16 @@ def summarize_csv(input_csv: Path, output_csv: Path) -> list[dict[str, str]]:
         ms_m, ms_s = mean_std(msg_sent)
         ml_m, ml_s = mean_std(msg_loss_pct)
 
-        summary_rows.append(
+        row: dict[str, str] = {
+            "Yontem": key[0],
+            "Iletisim_Modeli": key[1],
+            "Hedef_Kayip": key[2],
+        }
+        if include_detector_error:
+            row["Dedektor_Hatasi"] = key[3]
+
+        row.update(
             {
-                "Yontem": method,
-                "Iletisim_Modeli": comms_model,
-                "Hedef_Kayip": loss_rate,
                 "Kosum_Sayisi": str(len(items)),
                 "Tamamlanma_Adimi": f"{s_m:.1f} ± {s_s:.1f}",
                 "Ilaclanan_Ot_%": f"{w_m:.2f} ± {w_s:.2f}",
@@ -68,6 +74,44 @@ def summarize_csv(input_csv: Path, output_csv: Path) -> list[dict[str, str]]:
                 "Gerceklesen_Kayip_%": f"{ml_m:.2f} ± {ml_s:.2f}",
             }
         )
+        summary_rows.append(row)
+
+    return summary_rows
+
+
+def summarize_csv(input_csv: Path, output_csv: Path) -> list[dict[str, str]]:
+    if not input_csv.exists():
+        raise FileNotFoundError(f"Girdi CSV dosyası bulunamadı: {input_csv}")
+
+    with input_csv.open("r", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+
+    if not rows:
+        raise ValueError("CSV dosyası boş.")
+
+    summary_rows = _build_summary_rows(rows, include_detector_error=False)
+
+    output_csv.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = list(summary_rows[0].keys())
+    with output_csv.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(summary_rows)
+
+    return summary_rows
+
+
+def summarize_by_detector_error(input_csv: Path, output_csv: Path) -> list[dict[str, str]]:
+    if not input_csv.exists():
+        raise FileNotFoundError(f"Girdi CSV dosyası bulunamadı: {input_csv}")
+
+    with input_csv.open("r", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+
+    if not rows:
+        raise ValueError("CSV dosyası boş.")
+
+    summary_rows = _build_summary_rows(rows, include_detector_error=True)
 
     output_csv.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = list(summary_rows[0].keys())
@@ -91,11 +135,22 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Deney sonuçlarından özet tablo üretir")
     parser.add_argument("--input", type=Path, default=Path("results/period3_results.csv"))
     parser.add_argument("--output", type=Path, default=Path("results/period3_summary_table.csv"))
+    parser.add_argument(
+        "--detector-output",
+        type=Path,
+        default=None,
+        help="Dedektör hata oranı kırılım CSV yolu (opsiyonel)",
+    )
     args = parser.parse_args()
 
     summary = summarize_csv(args.input, args.output)
     print(f"Özet tablo kaydedildi: {args.output}\n")
     print_markdown_table(summary)
+
+    if args.detector_output is not None:
+        det_summary = summarize_by_detector_error(args.input, args.detector_output)
+        print(f"\nDedektör hata kırılımı kaydedildi: {args.detector_output}\n")
+        print_markdown_table(det_summary)
 
 
 if __name__ == "__main__":
